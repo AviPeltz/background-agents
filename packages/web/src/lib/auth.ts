@@ -25,6 +25,9 @@ declare module "next-auth/jwt" {
   }
 }
 
+// Check if auth bypass is enabled (for preview deployments)
+const BYPASS_AUTH = process.env.BYPASS_AUTH === "true";
+
 export const authOptions: NextAuthOptions = {
   debug: process.env.NODE_ENV === "development" || process.env.NEXTAUTH_DEBUG === "true",
   providers: [
@@ -40,6 +43,11 @@ export const authOptions: NextAuthOptions = {
   ],
   callbacks: {
     async signIn({ profile, user }) {
+      // Bypass auth check for preview deployments
+      if (BYPASS_AUTH) {
+        return true;
+      }
+
       const config = {
         allowedDomains: parseAllowlist(process.env.ALLOWED_EMAIL_DOMAINS),
         allowedUsers: parseAllowlist(process.env.ALLOWED_USERS),
@@ -57,6 +65,13 @@ export const authOptions: NextAuthOptions = {
       return true;
     },
     async jwt({ token, account, profile }) {
+      // Provide mock token for preview deployments
+      if (BYPASS_AUTH && !token.githubUserId) {
+        token.githubUserId = "preview-user";
+        token.githubLogin = "preview-user";
+        token.accessToken = "preview-access-token";
+      }
+
       if (account) {
         token.accessToken = account.access_token;
         token.refreshToken = account.refresh_token as string | undefined;
@@ -80,6 +95,18 @@ export const authOptions: NextAuthOptions = {
         session.user.id = token.githubUserId;
         session.user.login = token.githubLogin;
       }
+
+      // Provide mock session for preview deployments
+      if (BYPASS_AUTH && !session.user?.id) {
+        session.user = {
+          id: "preview-user",
+          login: "preview-user",
+          name: "Preview User",
+          email: "preview@example.com",
+          image: null,
+        };
+      }
+
       return session;
     },
   },
