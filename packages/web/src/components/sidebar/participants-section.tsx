@@ -10,7 +10,7 @@ export function ParticipantsSection({ participants }: ParticipantsSectionProps) 
   if (participants.length === 0) return null;
 
   const count = participants.length;
-  const label = count === 1 ? "prompt engineer" : "prompt engineers";
+  const label = count === 1 ? "cloud coder" : "cloud coders";
 
   return (
     <div className="flex items-center gap-2">
