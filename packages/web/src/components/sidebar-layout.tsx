@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useSession, signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
@@ -11,6 +11,7 @@ import { useIsMobile } from "@/hooks/use-media-query";
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts";
 import { SIDEBAR_SESSIONS_KEY, type SessionListResponse } from "@/lib/session-list";
 import { GitHubIcon } from "@/components/ui/icons";
+import { getPublicAuthMode, PREVIEW_STUB_AUTH_MODE } from "@/lib/auth-mode";
 
 interface SidebarContextValue {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
   const sidebar = useSidebar();
   const isMobile = useIsMobile();
   const [isCommandMenuOpen, setIsCommandMenuOpen] = useState(false);
+  const attemptedPreviewSignInRef = useRef(false);
+  const isPreviewStub = getPublicAuthMode() === PREVIEW_STUB_AUTH_MODE;
 
   const { data: sessionsResponse } = useSWR<SessionListResponse>(
     status === "authenticated" && Boolean(session) && isCommandMenuOpen
@@ -68,6 +71,15 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
     setIsCommandMenuOpen((prev) => !prev);
   }, []);
 
+  useEffect(() => {
+    if (!isPreviewStub || status !== "unauthenticated" || attemptedPreviewSignInRef.current) {
+      return;
+    }
+
+    attemptedPreviewSignInRef.current = true;
+    void signIn(PREVIEW_STUB_AUTH_MODE, { callbackUrl: window.location.href });
+  }, [isPreviewStub, status]);
+
   useGlobalShortcuts({
     enabled: status === "authenticated" && Boolean(session),
     onOpenCommandMenu: handleOpenCommandMenu,
@@ -86,6 +98,16 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
 
   // Show sign-in page if not authenticated
   if (!session) {
+    if (isPreviewStub) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center gap-4">
+          <h1 className="text-4xl font-bold text-foreground">Open-Inspect</h1>
+          <p className="text-muted-foreground max-w-md text-center">Starting preview session...</p>
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground" />
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-8">
         <h1 className="text-4xl font-bold text-foreground">Open-Inspect</h1>

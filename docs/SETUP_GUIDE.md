@@ -81,6 +81,8 @@ GITHUB_CLIENT_SECRET=your_github_app_client_secret
 # NextAuth
 NEXTAUTH_URL=http://localhost:3000
 NEXTAUTH_SECRET=your_generated_secret
+AUTH_MODE=github
+NEXT_PUBLIC_AUTH_MODE=github
 
 # Backend endpoints (deployed)
 CONTROL_PLANE_URL=https://open-inspect-control-plane-<name>.<subdomain>.workers.dev
@@ -112,6 +114,22 @@ In GitHub App settings, include:
 `http://localhost:3000/api/auth/callback/github`
 
 If this does not match exactly, sign-in will fail.
+
+### Preview / CI deployments without GitHub OAuth redirects
+
+If you want a PR preview that loads the app without registering a GitHub callback URL for every
+ephemeral deployment, set:
+
+```bash
+AUTH_MODE=preview-stub
+NEXT_PUBLIC_AUTH_MODE=preview-stub
+PREVIEW_AUTH_NAME=Preview User
+PREVIEW_AUTH_EMAIL=preview@example.com
+PREVIEW_AUTH_LOGIN=preview-user
+```
+
+This creates a synthetic NextAuth session and skips GitHub OAuth. Preview mode is intended for UI
+review only. Live GitHub-backed actions stay disabled.
 
 ### 4. Run the app
 

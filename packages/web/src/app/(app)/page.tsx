@@ -6,6 +6,7 @@ import { mutate } from "swr";
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useSidebarContext } from "@/components/sidebar-layout";
+import { isPreviewStubSession, PREVIEW_STUB_ACTION_UNAVAILABLE_MESSAGE } from "@/lib/auth-mode";
 import { formatModelNameLower } from "@/lib/format";
 import { SHORTCUT_LABELS } from "@/lib/keyboard-shortcuts";
 import { SIDEBAR_SESSIONS_KEY } from "@/lib/session-list";
@@ -37,6 +38,7 @@ export default function Home() {
   const { data: session } = useSession();
   const router = useRouter();
   const { repos, loading: loadingRepos } = useRepos();
+  const isPreviewMode = isPreviewStubSession(session);
   const [selectedRepo, setSelectedRepo] = useState<string>("");
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL);
   const [reasoningEffort, setReasoningEffort] = useState<string | undefined>(
@@ -212,13 +214,24 @@ export default function Home() {
   const handlePromptChange = (value: string) => {
     const wasEmpty = prompt.length === 0;
     setPrompt(value);
-    if (wasEmpty && value.length > 0 && !pendingSessionId && !isCreatingSession && selectedRepo) {
+    if (
+      !isPreviewMode &&
+      wasEmpty &&
+      value.length > 0 &&
+      !pendingSessionId &&
+      !isCreatingSession &&
+      selectedRepo
+    ) {
       createSessionForWarming();
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPreviewMode) {
+      setError(PREVIEW_STUB_ACTION_UNAVAILABLE_MESSAGE);
+      return;
+    }
     if (!prompt.trim()) return;
     if (!selectedRepo) {
       setError("Please select a repository");
@@ -285,6 +298,7 @@ export default function Home() {
       isCreatingSession={isCreatingSession}
       error={error}
       handleSubmit={handleSubmit}
+      isPreviewMode={isPreviewMode}
       modelOptions={enabledModelOptions}
     />
   );
@@ -310,6 +324,7 @@ function HomeContent({
   isCreatingSession,
   error,
   handleSubmit,
+  isPreviewMode,
   modelOptions,
 }: {
   isAuthenticated: boolean;
@@ -331,6 +346,7 @@ function HomeContent({
   isCreatingSession: boolean;
   error: string;
   handleSubmit: (e: React.FormEvent) => void;
+  isPreviewMode: boolean;
   modelOptions: ModelCategory[];
 }) {
   const { isOpen, toggle } = useSidebarContext();
@@ -372,9 +388,16 @@ function HomeContent({
           <div className="text-center mb-8">
             <h1 className="text-3xl font-semibold text-foreground mb-2">Welcome to Open-Inspect</h1>
             {isAuthenticated ? (
-              <p className="text-muted-foreground">
-                Ask a question or describe what you want to build
-              </p>
+              <>
+                <p className="text-muted-foreground">
+                  Ask a question or describe what you want to build
+                </p>
+                {isPreviewMode && (
+                  <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">
+                    Preview build: live GitHub-backed actions are disabled.
+                  </p>
+                )}
+              </>
             ) : (
               <p className="text-muted-foreground">Sign in to start a new session</p>
             )}
@@ -398,7 +421,7 @@ function HomeContent({
                     onChange={(e) => handlePromptChange(e.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder="What do you want to build?"
-                    disabled={creating}
+                    disabled={creating || isPreviewMode}
                     className="w-full resize-none bg-transparent px-4 pt-4 pb-12 focus:outline-none text-foreground placeholder:text-secondary-foreground disabled:opacity-50"
                     rows={3}
                   />
@@ -409,7 +432,7 @@ function HomeContent({
                     )}
                     <button
                       type="submit"
-                      disabled={!prompt.trim() || creating || !selectedRepo}
+                      disabled={!prompt.trim() || creating || !selectedRepo || isPreviewMode}
                       className="p-2 text-secondary-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed transition"
                       title={`Send (${SHORTCUT_LABELS.SEND_PROMPT})`}
                       aria-label={`Send (${SHORTCUT_LABELS.SEND_PROMPT})`}

@@ -1,10 +1,13 @@
 import type { NextAuthOptions } from "next-auth";
+import CredentialsProvider from "next-auth/providers/credentials";
 import GitHubProvider from "next-auth/providers/github";
 import { checkAccessAllowed, parseAllowlist } from "./access-control";
+import { getServerAuthMode, isPreviewStubAuthMode, PREVIEW_STUB_AUTH_MODE } from "./auth-mode";
 
 // Extend NextAuth types to include GitHub-specific user info
 declare module "next-auth" {
   interface Session {
+    authMode?: "github" | "preview-stub";
     user: {
       id?: string; // GitHub user ID
       login?: string; // GitHub username
@@ -17,6 +20,7 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
+    authMode?: "github" | "preview-stub";
     accessToken?: string;
     refreshToken?: string;
     accessTokenExpiresAt?: number; // Unix timestamp in milliseconds
@@ -25,26 +29,46 @@ declare module "next-auth/jwt" {
   }
 }
 
-// Check if auth bypass is enabled (for preview deployments)
-const BYPASS_AUTH = process.env.BYPASS_AUTH === "true";
+const authMode = getServerAuthMode();
+const previewUser = {
+  id: "preview-user",
+  login: process.env.PREVIEW_AUTH_LOGIN ?? "preview-user",
+  name: process.env.PREVIEW_AUTH_NAME ?? "Preview User",
+  email: process.env.PREVIEW_AUTH_EMAIL ?? "preview@example.com",
+};
 
 export const authOptions: NextAuthOptions = {
   debug: process.env.NODE_ENV === "development" || process.env.NEXTAUTH_DEBUG === "true",
+  session: {
+    strategy: "jwt",
+  },
   providers: [
-    GitHubProvider({
-      clientId: process.env.GITHUB_CLIENT_ID!,
-      clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-      authorization: {
-        params: {
-          scope: "read:user user:email repo",
-        },
-      },
-    }),
+    ...(isPreviewStubAuthMode(authMode)
+      ? [
+          CredentialsProvider({
+            id: PREVIEW_STUB_AUTH_MODE,
+            name: "Preview",
+            credentials: {},
+            async authorize() {
+              return previewUser;
+            },
+          }),
+        ]
+      : [
+          GitHubProvider({
+            clientId: process.env.GITHUB_CLIENT_ID!,
+            clientSecret: process.env.GITHUB_CLIENT_SECRET!,
+            authorization: {
+              params: {
+                scope: "read:user user:email repo",
+              },
+            },
+          }),
+        ]),
   ],
   callbacks: {
-    async signIn({ profile, user }) {
-      // Bypass auth check for preview deployments
-      if (BYPASS_AUTH) {
+    async signIn({ account, profile, user }) {
+      if (isPreviewStubAuthMode(authMode) || account?.provider === PREVIEW_STUB_AUTH_MODE) {
         return true;
       }
 
@@ -64,13 +88,18 @@ export const authOptions: NextAuthOptions = {
       }
       return true;
     },
-    async jwt({ token, account, profile }) {
-      // Provide mock token for preview deployments
-      if (BYPASS_AUTH && !token.githubUserId) {
-        token.githubUserId = "preview-user";
-        token.githubLogin = "preview-user";
-        token.accessToken = "preview-access-token";
+    async jwt({ token, account, profile, user }) {
+      if (
+        account?.provider === PREVIEW_STUB_AUTH_MODE ||
+        token.authMode === PREVIEW_STUB_AUTH_MODE
+      ) {
+        token.authMode = PREVIEW_STUB_AUTH_MODE;
+        token.githubUserId = typeof user?.id === "string" ? user.id : previewUser.id;
+        token.githubLogin = previewUser.login;
+        return token;
       }
+
+      token.authMode = "github";
 
       if (account) {
         token.accessToken = account.access_token;
@@ -91,18 +120,19 @@ export const authOptions: NextAuthOptions = {
       return token;
     },
     async session({ session, token }) {
+      session.authMode = token.authMode;
+
       if (session.user) {
         session.user.id = token.githubUserId;
         session.user.login = token.githubLogin;
       }
 
-      // Provide mock session for preview deployments
-      if (BYPASS_AUTH && !session.user?.id) {
+      if (token.authMode === PREVIEW_STUB_AUTH_MODE) {
         session.user = {
-          id: "preview-user",
-          login: "preview-user",
-          name: "Preview User",
-          email: "preview@example.com",
+          id: previewUser.id,
+          login: previewUser.login,
+          name: previewUser.name,
+          email: previewUser.email,
           image: null,
         };
       }

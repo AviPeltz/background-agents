@@ -1,22 +1,21 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import { getToken } from "next-auth/jwt";
-import { authOptions } from "@/lib/auth";
 import { controlPlaneFetch } from "@/lib/control-plane";
 import {
   buildControlPlanePath,
   SESSION_CONTROL_PLANE_QUERY_PARAMS,
 } from "@/lib/control-plane-query";
+import { getMutableSession, getRequiredSession } from "@/lib/server-session";
 
 export async function GET(request: NextRequest) {
   const routeStart = Date.now();
 
-  const session = await getServerSession(authOptions);
+  const sessionResult = await getRequiredSession();
   const authMs = Date.now() - routeStart;
 
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if ("response" in sessionResult) {
+    return sessionResult.response;
   }
 
   const path = buildControlPlanePath(
@@ -44,13 +43,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const sessionResult = await getMutableSession();
+  if ("response" in sessionResult) {
+    return sessionResult.response;
   }
 
   try {
     const body = await request.json();
+    const { session } = sessionResult;
 
     const jwt = await getToken({ req: request });
     const accessToken = jwt?.accessToken as string | undefined;

@@ -1,9 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import { getToken } from "next-auth/jwt";
-import { authOptions } from "@/lib/auth";
 import { controlPlaneFetch } from "@/lib/control-plane";
+import { getMutableSession } from "@/lib/server-session";
 
 /**
  * Generate a WebSocket authentication token for the current user.
@@ -17,13 +16,14 @@ import { controlPlaneFetch } from "@/lib/control-plane";
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const routeStart = Date.now();
 
-  const session = await getServerSession(authOptions);
+  const sessionResult = await getMutableSession();
   const authMs = Date.now() - routeStart;
 
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if ("response" in sessionResult) {
+    return sessionResult.response;
   }
 
+  const { session } = sessionResult;
   const { id: sessionId } = await params;
 
   try {
